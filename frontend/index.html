@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STMS — Stock/Share Trading Management System</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { background: var(--bg); color: var(--text); line-height: 1.5; }
+    header {
+      background: #020617; border-bottom: 1px solid var(--border);
+      padding: 1rem 2rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem;
+    }
+    .brand h1 { font-size: 1.25rem; color: var(--accent); letter-spacing: 0.5px; }
+    .brand p { font-size: 0.85rem; color: var(--muted); }
+    .badge { background: rgba(34,197,94,0.15); color: var(--green); border: 1px solid var(--green); padding: 0.25rem 0.65rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }
+    .container { max-width: 1280px; margin: 1.5rem auto; padding: 0 1.25rem; display: grid; gap: 1.25rem; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; }
+    .card h2 { font-size: 1rem; margin-bottom: 0.9rem; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
+    .kpi-label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; }
+    .kpi-val { font-size: 1.5rem; font-weight: 700; margin-top: 0.25rem; }
+    .main-grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 1.25rem; }
+    @media (max-width: 960px) { .main-grid { grid-template-columns: 1fr; } }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { text-align: left; padding: 0.6rem 0.5rem; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .pos { color: var(--green); }
+    .neg { color: var(--red); }
+    input, select, button {
+      padding: 0.55rem 0.75rem; border-radius: 6px; border: 1px solid var(--border);
+      background: #0f172a; color: var(--text); font-size: 0.88rem;
+    }
+    button { cursor: pointer; font-weight: 600; transition: 0.15s; }
+    .btn-primary { background: var(--accent); color: #020617; border: none; }
+    .btn-buy { background: var(--green); color: #020617; border: none; }
+    .btn-sell { background: var(--red); color: #fff; border: none; }
+    .btn-sm { padding: 0.3rem 0.55rem; font-size: 0.78rem; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+    .form-grid .full { grid-column: 1 / -1; }
+    .alert-box { padding: 0.65rem 0.9rem; border-radius: 6px; margin-bottom: 0.85rem; font-size: 0.85rem; display: none; }
+    .alert-ok { background: rgba(34,197,94,0.15); border: 1px solid var(--green); color: #bbf7d0; }
+    .alert-err { background: rgba(239,68,68,0.15); border: 1px solid var(--red); color: #fecaca; }
+    .note-list { list-style: none; max-height: 210px; overflow-y: auto; display: grid; gap: 0.5rem; font-size: 0.83rem; }
+    .note-list li { background: #0f172a; padding: 0.55rem 0.75rem; border-radius: 6px; border-left: 3px solid var(--accent); }
+    .note-time { display: block; font-size: 0.72rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>STMS — Stock/Share Trading Management System</h1>
+      <p id="greetingText">Loading user session...</p>
+    </div>
+    <div style="display:flex; gap:0.75rem; align-items:center;">
+      <span class="badge" id="marketBadge">NSE/BSE OPEN</span>
+      <button class="btn-primary btn-sm" onclick="refreshMarket(true)">Simulate Live Tick</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <!-- KPI Summary (FR-5 & FR-6) -->
+    <div class="kpi-grid">
+      <div class="card">
+        <div class="kpi-label">Available Trading Funds (FR-6)</div>
+        <div class="kpi-val" id="kpiFunds">₹0.00</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Total Invested Value (FR-5)</div>
+        <div class="kpi-val" id="kpiInvested">₹0.00</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Current Portfolio Value (FR-5)</div>
+        <div class="kpi-val" id="kpiCurrent">₹0.00</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Unrealized Profit / Loss (FR-5)</div>
+        <div class="kpi-val" id="kpiPnl">₹0.00</div>
+      </div>
+    </div>
+
+    <div class="main-grid">
+      <!-- Left Column: Market Watch & Portfolio -->
+      <div style="display:grid; gap:1.25rem;">
+        <div class="card">
+          <h2>
+            <span>Live Market Data & Watchlist (FR-4)</span>
+            <input type="text" id="searchStock" placeholder="Search symbol (e.g. TCS)..." oninput="refreshMarket(false)" />
+          </h2>
+          <table>
+            <thead>
+              <tr><th>Watch</th><th>Symbol</th><th>Exchange</th><th>LTP (₹)</th><th>Change</th><th>Quick Trade</th></tr>
+            </thead>
+            <tbody id="marketTable"></tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h2><span>Portfolio & Demat Holdings (FR-5)</span></h2>
+          <table>
+            <thead>
+              <tr><th>Symbol</th><th>Qty</th><th>Avg Cost</th><th>Current</th><th>Value</th><th>P&L</th></tr>
+            </thead>
+            <tbody id="portfolioTable"></tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h2><span>Order Book & History (FR-3)</span></h2>
+          <table>
+            <thead>
+              <tr><th>Order ID</th><th>Stock</th><th>Side / Type</th><th>Qty</th><th>Price</th><th>Status</th><th>Action</th></tr>
+            </thead>
+            <tbody id="ordersTable"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Right Column: Order Placement, Funds, Notifications -->
+      <div style="display:grid; gap:1.25rem; align-content:start;">
+        <div class="card">
+          <h2><span>Place Buy / Sell Order (FR-3)</span></h2>
+          <div id="orderAlert" class="alert-box"></div>
+          <form class="form-grid" onsubmit="submitOrder(event)">
+            <select id="ordSymbol" required></select>
+            <select id="ordSide">
+              <option value="BUY">BUY</option>
+              <option value="SELL">SELL</option>
+            </select>
+            <select id="ordType" onchange="toggleLimitPrice()">
+              <option value="MARKET">MARKET ORDER</option>
+              <option value="LIMIT">LIMIT ORDER</option>
+            </select>
+            <input type="number" id="ordQty" min="1" value="5" placeholder="Quantity" required />
+            <input type="number" step="0.05" id="ordLimit" placeholder="Limit Price (₹)" class="full" disabled />
+            <button type="submit" class="btn-primary full">Submit Order</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2><span>Fund Management — Deposit / Withdraw (FR-6)</span></h2>
+          <div id="fundAlert" class="alert-box"></div>
+          <form class="form-grid" onsubmit="submitFund(event)">
+            <select id="fundType">
+              <option value="DEPOSIT">DEPOSIT FUNDS</option>
+              <option value="WITHDRAW">WITHDRAW FUNDS</option>
+            </select>
+            <input type="number" step="100" min="100" id="fundAmt" value="10000" placeholder="Amount (₹)" required />
+            <input type="text" id="fundRef" value="UPI-992817263" placeholder="Bank / UPI Reference" class="full" required />
+            <button type="submit" class="btn-primary full">Process Fund Transaction</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2><span>System Notifications & Audit Log (FR-8)</span></h2>
+          <ul class="note-list" id="notificationsList"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API = "http://127.0.0.1:8000/api";
+
+    function fmt(n) {
+      return "₹" + Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function showAlert(id, msg, ok) {
+      const el = document.getElementById(id);
+      el.textContent = msg;
+      el.className = "alert-box " + (ok ? "alert-ok" : "alert-err");
+      el.style.display = "block";
+      setTimeout(() => { el.style.display = "none"; }, 5000);
+    }
+
+    function toggleLimitPrice() {
+      const isLimit = document.getElementById("ordType").value === "LIMIT";
+      document.getElementById("ordLimit").disabled = !isLimit;
+    }
+
+    async function loadGreeting() {
+      const res = await fetch(`${API}/greeting`);
+      const data = await res.json();
+      document.getElementById("greetingText").textContent =
+        `${data.greeting} | Demat: ${data.account.demat_id} | KYC: ${data.account.kyc_status}`;
+    }
+
+    async function refreshMarket(tick = false) {
+      const q = document.getElementById("searchStock").value;
+      const res = await fetch(`${API}/market?q=${encodeURIComponent(q)}&tick=${tick}`);
+      const data = await res.json();
+      const tbody = document.getElementById("marketTable");
+      const sel = document.getElementById("ordSymbol");
+      const prevSel = sel.value;
+      tbody.innerHTML = "";
+      sel.innerHTML = "";
+
+      data.stocks.forEach(s => {
+        const diff = s.price - s.prev_close;
+        const pct = ((diff / s.prev_close) * 100).toFixed(2);
+        const cls = diff >= 0 ? "pos" : "neg";
+        tbody.innerHTML += `
+          <tr>
+            <td><button class="btn-sm" onclick="toggleWatch('${s.symbol}')">${s.in_watchlist ? "★" : "☆"}</button></td>
+            <td><strong>${s.symbol}</strong><br><small style="color:var(--muted)">${s.name}</small></td>
+            <td>${s.exchange}</td>
+            <td><strong>${fmt(s.price)}</strong></td>
+            <td class="${cls}">${diff >= 0 ? "+" : ""}${diff.toFixed(2)} (${pct}%)</td>
+            <td>
+              <button class="btn-buy btn-sm" onclick="prefillOrder('${s.symbol}','BUY',${s.price})">Buy</button>
+              <button class="btn-sell btn-sm" onclick="prefillOrder('${s.symbol}','SELL',${s.price})">Sell</button>
+            </td>
+          </tr>`;
+        sel.innerHTML += `<option value="${s.symbol}">${s.symbol} (${fmt(s.price)})</option>`;
+      });
+      if (prevSel) sel.value = prevSel;
+      if (tick) { await loadPortfolio(); await loadNotifications(); }
+    }
+
+    function prefillOrder(symbol, side, price) {
+      document.getElementById("ordSymbol").value = symbol;
+      document.getElementById("ordSide").value = side;
+      document.getElementById("ordLimit").value = price;
+    }
+
+    async function toggleWatch(symbol) {
+      await fetch(`${API}/watchlist/${symbol}`, { method: "POST" });
+      refreshMarket(false);
+      loadNotifications();
+    }
+
+    async function loadPortfolio() {
+      const res = await fetch(`${API}/portfolio`);
+      const data = await res.json();
+      document.getElementById("kpiFunds").textContent = fmt(data.summary.available_funds);
+      document.getElementById("kpiInvested").textContent = fmt(data.summary.total_invested);
+      document.getElementById("kpiCurrent").textContent = fmt(data.summary.current_value);
+      const pnlEl = document.getElementById("kpiPnl");
+      pnlEl.textContent = `${data.summary.total_pnl >= 0 ? "+" : ""}${fmt(data.summary.total_pnl)}`;
+      pnlEl.className = "kpi-val " + (data.summary.total_pnl >= 0 ? "pos" : "neg");
+
+      const tbody = document.getElementById("portfolioTable");
+      tbody.innerHTML = data.holdings.length ? "" : "<tr><td colspan='6' style='color:var(--muted)'>No holdings yet.</td></tr>";
+      data.holdings.forEach(h => {
+        const cls = h.pnl >= 0 ? "pos" : "neg";
+        tbody.innerHTML += `
+          <tr>
+            <td><strong>${h.symbol}</strong></td>
+            <td>${h.quantity}</td>
+            <td>${fmt(h.avg_price)}</td>
+            <td>${fmt(h.current_price)}</td>
+            <td>${fmt(h.current_value)}</td>
+            <td class="${cls}">${h.pnl >= 0 ? "+" : ""}${fmt(h.pnl)} (${h.pnl_pct}%)</td>
+          </tr>`;
+      });
+    }
+
+    async function loadOrders() {
+      const res = await fetch(`${API}/orders`);
+      const data = await res.json();
+      const tbody = document.getElementById("ordersTable");
+      tbody.innerHTML = data.orders.length ? "" : "<tr><td colspan='7' style='color:var(--muted)'>No orders placed in this session.</td></tr>";
+      data.orders.forEach(o => {
+        const actions = o.status === "PENDING"
+          ? `<button class="btn-sm" onclick="modifyOrder('${o.order_id}', ${o.quantity}, ${o.price})">Modify</button>
+             <button class="btn-sell btn-sm" onclick="cancelOrder('${o.order_id}')">Cancel</button>`
+          : `<span style="color:var(--muted)">—</span>`;
+        tbody.innerHTML += `
+          <tr>
+            <td>${o.order_id}</td>
+            <td><strong>${o.symbol}</strong></td>
+            <td>${o.side} (${o.order_type})</td>
+            <td>${o.quantity}</td>
+            <td>${fmt(o.price)}</td>
+            <td><strong>${o.status}</strong></td>
+            <td>${actions}</td>
+          </tr>`;
+      });
+    }
+
+    async function submitOrder(e) {
+      e.preventDefault();
+      const payload = {
+        symbol: document.getElementById("ordSymbol").value,
+        side: document.getElementById("ordSide").value,
+        order_type: document.getElementById("ordType").value,
+        quantity: parseInt(document.getElementById("ordQty").value, 10),
+        limit_price: parseFloat(document.getElementById("ordLimit").value) || null,
+      };
+      const res = await fetch(`${API}/orders`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showAlert("orderAlert", data.detail || "Order rejected.", false);
+      } else {
+        showAlert("orderAlert", `Order ${data.order_id} ${data.status} @ ${fmt(data.price)} (Brokerage: ${fmt(data.brokerage)})`, true);
+        await Promise.all([loadPortfolio(), loadOrders(), loadNotifications()]);
+      }
+    }
+
+    async function modifyOrder(id, curQty, curPrice) {
+      const newQty = prompt("Enter new quantity:", curQty);
+      const newPrice = prompt("Enter new limit price (₹):", curPrice);
+      if (!newQty || !newPrice) return;
+      const res = await fetch(`${API}/orders/${id}`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ quantity: parseInt(newQty, 10), limit_price: parseFloat(newPrice) })
+      });
+      if (res.ok) { await Promise.all([loadOrders(), loadNotifications()]); }
+    }
+
+    async function cancelOrder(id) {
+      const res = await fetch(`${API}/orders/${id}`, { method: "DELETE" });
+      if (res.ok) { await Promise.all([loadOrders(), loadNotifications()]); }
+    }
+
+    async function submitFund(e) {
+      e.preventDefault();
+      const payload = {
+        txn_type: document.getElementById("fundType").value,
+        amount: parseFloat(document.getElementById("fundAmt").value),
+        reference: document.getElementById("fundRef").value,
+      };
+      const res = await fetch(`${API}/funds`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showAlert("fundAlert", data.detail || "Fund transaction failed.", false);
+      } else {
+        showAlert("fundAlert", `${payload.txn_type} of ${fmt(payload.amount)} confirmed (${data.txn_id}).`, true);
+        await Promise.all([loadPortfolio(), loadNotifications()]);
+      }
+    }
+
+    async function loadNotifications() {
+      const res = await fetch(`${API}/notifications`);
+      const data = await res.json();
+      const ul = document.getElementById("notificationsList");
+      ul.innerHTML = "";
+      data.notifications.forEach(n => {
+        ul.innerHTML += `<li>${n.message}<span class="note-time">${n.timestamp}</span></li>`;
+      });
+    }
+
+    (async function init() {
+      await loadGreeting();
+      await refreshMarket(false);
+      await Promise.all([loadPortfolio(), loadOrders(), loadNotifications()]);
+    })();
+  </script>
+</body>
+</html>
