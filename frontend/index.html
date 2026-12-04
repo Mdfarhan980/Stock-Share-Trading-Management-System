@@ -27,8 +27,8 @@
     .badge { background: rgba(34,197,94,0.15); color: var(--green); border: 1px solid var(--green); padding: 0.25rem 0.65rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }
     .container { max-width: 1280px; margin: 1.5rem auto; padding: 0 1.25rem; display: grid; gap: 1.25rem; }
     .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; }
-    .card h2 { font-size: 1rem; margin-bottom: 0.9rem; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; overflow-x: auto; }
+    .card h2 { font-size: 1rem; margin-bottom: 0.9rem; color: var(--accent); display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
     .kpi-label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; }
     .kpi-val { font-size: 1.5rem; font-weight: 700; margin-top: 0.25rem; }
     .main-grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 1.25rem; }
@@ -43,6 +43,7 @@
       background: #0f172a; color: var(--text); font-size: 0.88rem;
     }
     button { cursor: pointer; font-weight: 600; transition: 0.15s; }
+    button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .btn-primary { background: var(--accent); color: #020617; border: none; }
     .btn-buy { background: var(--green); color: #020617; border: none; }
     .btn-sell { background: var(--red); color: #fff; border: none; }
@@ -55,9 +56,14 @@
     .note-list { list-style: none; max-height: 210px; overflow-y: auto; display: grid; gap: 0.5rem; font-size: 0.83rem; }
     .note-list li { background: #0f172a; padding: 0.55rem 0.75rem; border-radius: 6px; border-left: 3px solid var(--accent); }
     .note-time { display: block; font-size: 0.72rem; color: var(--muted); }
+    #connBanner {
+      display: none; background: rgba(245,158,11,0.15); border-bottom: 1px solid var(--amber);
+      color: #fde68a; padding: 0.6rem 2rem; font-size: 0.85rem;
+    }
   </style>
 </head>
 <body>
+  <div id="connBanner"></div>
   <header>
     <div class="brand">
       <h1>STMS — Stock/Share Trading Management System</h1>
@@ -96,7 +102,7 @@
         <div class="card">
           <h2>
             <span>Live Market Data & Watchlist (FR-4)</span>
-            <input type="text" id="searchStock" placeholder="Search symbol (e.g. TCS)..." oninput="refreshMarket(false)" />
+            <input type="text" id="searchStock" placeholder="Search symbol (e.g. TCS)..." oninput="debouncedSearch()" />
           </h2>
           <table>
             <thead>
@@ -171,10 +177,15 @@
   </div>
 
   <script>
+    // Backend (FastAPI on Vercel). If your backend domain changes, update only this line.
     const API = "https://stock-share-trading-management-system-syst-teal.vercel.app/api";
 
     function fmt(n) {
       return "₹" + Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     }
 
     function showAlert(id, msg, ok) {
@@ -185,37 +196,64 @@
       setTimeout(() => { el.style.display = "none"; }, 5000);
     }
 
+    function showConn(msg) {
+      const b = document.getElementById("connBanner");
+      if (msg) { b.textContent = msg; b.style.display = "block"; }
+      else { b.style.display = "none"; }
+    }
+
+    // Wrapper around fetch: handles network errors and non-JSON responses.
+    async function api(path, options) {
+      let res;
+      try {
+        res = await fetch(`${API}${path}`, options);
+      } catch (err) {
+        showConn("Cannot reach the backend server. Check your internet or try again in a moment.");
+        throw err;
+      }
+      let data = null;
+      try { data = await res.json(); } catch (_) { /* non-JSON response */ }
+      if (res.ok) showConn(null);
+      return { res, data };
+    }
+
     function toggleLimitPrice() {
       const isLimit = document.getElementById("ordType").value === "LIMIT";
       document.getElementById("ordLimit").disabled = !isLimit;
     }
 
     async function loadGreeting() {
-      const res = await fetch(`${API}/greeting`);
-      const data = await res.json();
+      const { res, data } = await api("/greeting");
+      if (!res.ok || !data) { document.getElementById("greetingText").textContent = "Session unavailable."; return; }
       document.getElementById("greetingText").textContent =
         `${data.greeting} | Demat: ${data.account.demat_id} | KYC: ${data.account.kyc_status}`;
     }
 
+    let searchTimer;
+    function debouncedSearch() {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => refreshMarket(false), 300);
+    }
+
     async function refreshMarket(tick = false) {
       const q = document.getElementById("searchStock").value;
-      const res = await fetch(`${API}/market?q=${encodeURIComponent(q)}&tick=${tick}`);
-      const data = await res.json();
+      const { res, data } = await api(`/market?q=${encodeURIComponent(q)}&tick=${tick}`);
+      if (!res.ok || !data) return;
       const tbody = document.getElementById("marketTable");
       const sel = document.getElementById("ordSymbol");
       const prevSel = sel.value;
-      tbody.innerHTML = "";
-      sel.innerHTML = "";
+      let rows = "";
+      let opts = "";
 
       data.stocks.forEach(s => {
         const diff = s.price - s.prev_close;
         const pct = ((diff / s.prev_close) * 100).toFixed(2);
         const cls = diff >= 0 ? "pos" : "neg";
-        tbody.innerHTML += `
+        rows += `
           <tr>
             <td><button class="btn-sm" onclick="toggleWatch('${s.symbol}')">${s.in_watchlist ? "★" : "☆"}</button></td>
-            <td><strong>${s.symbol}</strong><br><small style="color:var(--muted)">${s.name}</small></td>
-            <td>${s.exchange}</td>
+            <td><strong>${esc(s.symbol)}</strong><br><small style="color:var(--muted)">${esc(s.name)}</small></td>
+            <td>${esc(s.exchange)}</td>
             <td><strong>${fmt(s.price)}</strong></td>
             <td class="${cls}">${diff >= 0 ? "+" : ""}${diff.toFixed(2)} (${pct}%)</td>
             <td>
@@ -223,8 +261,10 @@
               <button class="btn-sell btn-sm" onclick="prefillOrder('${s.symbol}','SELL',${s.price})">Sell</button>
             </td>
           </tr>`;
-        sel.innerHTML += `<option value="${s.symbol}">${s.symbol} (${fmt(s.price)})</option>`;
+        opts += `<option value="${esc(s.symbol)}">${esc(s.symbol)} (${fmt(s.price)})</option>`;
       });
+      tbody.innerHTML = rows || "<tr><td colspan='6' style='color:var(--muted)'>No stocks match your search.</td></tr>";
+      sel.innerHTML = opts;
       if (prevSel) sel.value = prevSel;
       if (tick) { await loadPortfolio(); await loadNotifications(); }
     }
@@ -236,14 +276,13 @@
     }
 
     async function toggleWatch(symbol) {
-      await fetch(`${API}/watchlist/${symbol}`, { method: "POST" });
-      refreshMarket(false);
-      loadNotifications();
+      await api(`/watchlist/${symbol}`, { method: "POST" });
+      await Promise.all([refreshMarket(false), loadNotifications()]);
     }
 
     async function loadPortfolio() {
-      const res = await fetch(`${API}/portfolio`);
-      const data = await res.json();
+      const { res, data } = await api("/portfolio");
+      if (!res.ok || !data) return;
       document.getElementById("kpiFunds").textContent = fmt(data.summary.available_funds);
       document.getElementById("kpiInvested").textContent = fmt(data.summary.total_invested);
       document.getElementById("kpiCurrent").textContent = fmt(data.summary.current_value);
@@ -252,12 +291,12 @@
       pnlEl.className = "kpi-val " + (data.summary.total_pnl >= 0 ? "pos" : "neg");
 
       const tbody = document.getElementById("portfolioTable");
-      tbody.innerHTML = data.holdings.length ? "" : "<tr><td colspan='6' style='color:var(--muted)'>No holdings yet.</td></tr>";
+      let rows = "";
       data.holdings.forEach(h => {
         const cls = h.pnl >= 0 ? "pos" : "neg";
-        tbody.innerHTML += `
+        rows += `
           <tr>
-            <td><strong>${h.symbol}</strong></td>
+            <td><strong>${esc(h.symbol)}</strong></td>
             <td>${h.quantity}</td>
             <td>${fmt(h.avg_price)}</td>
             <td>${fmt(h.current_price)}</td>
@@ -265,29 +304,31 @@
             <td class="${cls}">${h.pnl >= 0 ? "+" : ""}${fmt(h.pnl)} (${h.pnl_pct}%)</td>
           </tr>`;
       });
+      tbody.innerHTML = rows || "<tr><td colspan='6' style='color:var(--muted)'>No holdings yet.</td></tr>";
     }
 
     async function loadOrders() {
-      const res = await fetch(`${API}/orders`);
-      const data = await res.json();
+      const { res, data } = await api("/orders");
+      if (!res.ok || !data) return;
       const tbody = document.getElementById("ordersTable");
-      tbody.innerHTML = data.orders.length ? "" : "<tr><td colspan='7' style='color:var(--muted)'>No orders placed in this session.</td></tr>";
+      let rows = "";
       data.orders.forEach(o => {
         const actions = o.status === "PENDING"
           ? `<button class="btn-sm" onclick="modifyOrder('${o.order_id}', ${o.quantity}, ${o.price})">Modify</button>
              <button class="btn-sell btn-sm" onclick="cancelOrder('${o.order_id}')">Cancel</button>`
           : `<span style="color:var(--muted)">—</span>`;
-        tbody.innerHTML += `
+        rows += `
           <tr>
-            <td>${o.order_id}</td>
-            <td><strong>${o.symbol}</strong></td>
-            <td>${o.side} (${o.order_type})</td>
+            <td>${esc(o.order_id)}</td>
+            <td><strong>${esc(o.symbol)}</strong></td>
+            <td>${esc(o.side)} (${esc(o.order_type)})</td>
             <td>${o.quantity}</td>
             <td>${fmt(o.price)}</td>
-            <td><strong>${o.status}</strong></td>
+            <td><strong>${esc(o.status)}</strong></td>
             <td>${actions}</td>
           </tr>`;
       });
+      tbody.innerHTML = rows || "<tr><td colspan='7' style='color:var(--muted)'>No orders placed in this session.</td></tr>";
     }
 
     async function submitOrder(e) {
@@ -299,15 +340,18 @@
         quantity: parseInt(document.getElementById("ordQty").value, 10),
         limit_price: parseFloat(document.getElementById("ordLimit").value) || null,
       };
-      const res = await fetch(`${API}/orders`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showAlert("orderAlert", data.detail || "Order rejected.", false);
-      } else {
-        showAlert("orderAlert", `Order ${data.order_id} ${data.status} @ ${fmt(data.price)} (Brokerage: ${fmt(data.brokerage)})`, true);
-        await Promise.all([loadPortfolio(), loadOrders(), loadNotifications()]);
+      try {
+        const { res, data } = await api("/orders", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          showAlert("orderAlert", (data && data.detail) || "Order rejected.", false);
+        } else {
+          showAlert("orderAlert", `Order ${data.order_id} ${data.status} @ ${fmt(data.price)} (Brokerage: ${fmt(data.brokerage)})`, true);
+          await Promise.all([loadPortfolio(), loadOrders(), loadNotifications()]);
+        }
+      } catch (_) {
+        showAlert("orderAlert", "Could not reach the server. Please try again.", false);
       }
     }
 
@@ -315,16 +359,26 @@
       const newQty = prompt("Enter new quantity:", curQty);
       const newPrice = prompt("Enter new limit price (₹):", curPrice);
       if (!newQty || !newPrice) return;
-      const res = await fetch(`${API}/orders/${id}`, {
-        method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quantity: parseInt(newQty, 10), limit_price: parseFloat(newPrice) })
-      });
-      if (res.ok) { await Promise.all([loadOrders(), loadNotifications()]); }
+      try {
+        const { res, data } = await api(`/orders/${id}`, {
+          method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ quantity: parseInt(newQty, 10), limit_price: parseFloat(newPrice) })
+        });
+        if (res.ok) { await Promise.all([loadOrders(), loadNotifications()]); }
+        else { showAlert("orderAlert", (data && data.detail) || "Could not modify order.", false); }
+      } catch (_) {
+        showAlert("orderAlert", "Could not reach the server. Please try again.", false);
+      }
     }
 
     async function cancelOrder(id) {
-      const res = await fetch(`${API}/orders/${id}`, { method: "DELETE" });
-      if (res.ok) { await Promise.all([loadOrders(), loadNotifications()]); }
+      try {
+        const { res, data } = await api(`/orders/${id}`, { method: "DELETE" });
+        if (res.ok) { await Promise.all([loadOrders(), loadNotifications()]); }
+        else { showAlert("orderAlert", (data && data.detail) || "Could not cancel order.", false); }
+      } catch (_) {
+        showAlert("orderAlert", "Could not reach the server. Please try again.", false);
+      }
     }
 
     async function submitFund(e) {
@@ -334,32 +388,40 @@
         amount: parseFloat(document.getElementById("fundAmt").value),
         reference: document.getElementById("fundRef").value,
       };
-      const res = await fetch(`${API}/funds`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showAlert("fundAlert", data.detail || "Fund transaction failed.", false);
-      } else {
-        showAlert("fundAlert", `${payload.txn_type} of ${fmt(payload.amount)} confirmed (${data.txn_id}).`, true);
-        await Promise.all([loadPortfolio(), loadNotifications()]);
+      try {
+        const { res, data } = await api("/funds", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          showAlert("fundAlert", (data && data.detail) || "Fund transaction failed.", false);
+        } else {
+          showAlert("fundAlert", `${payload.txn_type} of ${fmt(payload.amount)} confirmed (${data.txn_id}).`, true);
+          await Promise.all([loadPortfolio(), loadNotifications()]);
+        }
+      } catch (_) {
+        showAlert("fundAlert", "Could not reach the server. Please try again.", false);
       }
     }
 
     async function loadNotifications() {
-      const res = await fetch(`${API}/notifications`);
-      const data = await res.json();
+      const { res, data } = await api("/notifications");
+      if (!res.ok || !data) return;
       const ul = document.getElementById("notificationsList");
-      ul.innerHTML = "";
+      let items = "";
       data.notifications.forEach(n => {
-        ul.innerHTML += `<li>${n.message}<span class="note-time">${n.timestamp}</span></li>`;
+        items += `<li>${esc(n.message)}<span class="note-time">${esc(n.timestamp)}</span></li>`;
       });
+      ul.innerHTML = items;
     }
 
     (async function init() {
-      await loadGreeting();
-      await refreshMarket(false);
-      await Promise.all([loadPortfolio(), loadOrders(), loadNotifications()]);
+      try {
+        await loadGreeting();
+        await refreshMarket(false);
+        await Promise.all([loadPortfolio(), loadOrders(), loadNotifications()]);
+      } catch (_) {
+        /* connection banner is already shown by api() */
+      }
     })();
   </script>
 </body>
