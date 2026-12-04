@@ -7,27 +7,19 @@ import datetime
 import random
 import os
 
-app = FastAPI(title="STMS - Stock/Share Trading Management System API", version="1.1")
+app = FastAPI(title="STMS - Stock/Share Trading Management System API", version="1.2")
 
-ALLOWED_ORIGINS = [
-    "https://stock-share-trading-management-system-frontend-juntqtdxb.vercel.app",
-    "https://stock-share-trading-management-system-frontend-5zjvr4jab.vercel.app",
-    "https://stock-share-trading-management-system-fr-git-7e9906-farhan-c18f.vercel.app",
-    "https://stock-share-trading-management-system-syst-teal.vercel.app",
-    "http://localhost:3000",
-    "http://127.0.0.1:5500",
-]
-
+# Allow the frontend (any *.vercel.app domain) and local testing
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
+    allow_origins=["http://localhost:3000", "http://localhost:5500", "http://127.0.0.1:5500"],
     allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Vercel serverless filesystem me /tmp writable hota hai; local me stms.db use hoga
+# On Vercel only /tmp is writable. Locally, stms.db is used.
 DB_PATH = "/tmp/stms.db" if os.environ.get("VERCEL") else "stms.db"
 
 
@@ -152,6 +144,11 @@ def root():
     return {"status": "ok", "service": "STMS FastAPI Backend"}
 
 
+@app.get("/api")
+def api_root():
+    return {"status": "ok", "service": "STMS FastAPI Backend"}
+
+
 def _build_greeting():
     conn = get_db()
     acc = dict(conn.execute("SELECT * FROM account WHERE id = 1").fetchone())
@@ -190,7 +187,9 @@ def get_market(q: Optional[str] = None, tick: bool = False):
         conn.commit()
     if q:
         like = f"%{q.upper()}%"
-        stocks = [dict(r) for r in cur.execute("SELECT * FROM stocks WHERE symbol LIKE ? OR UPPER(name) LIKE ?", (like, like)).fetchall()]
+        stocks = [dict(r) for r in cur.execute(
+            "SELECT * FROM stocks WHERE symbol LIKE ? OR UPPER(name) LIKE ?", (like, like)
+        ).fetchall()]
     else:
         stocks = [dict(r) for r in cur.execute("SELECT * FROM stocks").fetchall()]
     conn.close()
@@ -256,14 +255,21 @@ def place_order(order: OrderCreate):
         required = total_value + brokerage
         if acc["balance"] < required:
             conn.close()
-            raise HTTPException(status_code=400, detail=f"Insufficient funds. Required ₹{required:,.2f}, Available ₹{acc['balance']:,.2f}.")
+            raise HTTPException(
+                status_code=400,
+                detail=f"Insufficient funds. Required ₹{required:,.2f}, Available ₹{acc['balance']:,.2f}.",
+            )
     else:
         hold = cur.execute("SELECT * FROM holdings WHERE symbol = ?", (symbol,)).fetchone()
         if not hold or hold["quantity"] < order.quantity:
             conn.close()
             raise HTTPException(status_code=400, detail=f"Insufficient holdings for {symbol} to sell.")
 
-    should_execute = (otype == "MARKET") or (side == "BUY" and exec_price >= stock["price"]) or (side == "SELL" and exec_price <= stock["price"])
+    should_execute = (
+        (otype == "MARKET")
+        or (side == "BUY" and exec_price >= stock["price"])
+        or (side == "SELL" and exec_price <= stock["price"])
+    )
     status = "EXECUTED" if should_execute else "PENDING"
     order_id = f"ORD-{random.randint(100000, 999999)}"
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -293,7 +299,11 @@ def place_order(order: OrderCreate):
         "INSERT INTO orders VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (order_id, symbol, side, otype, order.quantity, exec_price, status, now),
     )
-    add_notification(cur, f"Order {order_id} ({side} {order.quantity} {symbol} @ ₹{exec_price:.2f}) — {status}.", "success" if status == "EXECUTED" else "info")
+    add_notification(
+        cur,
+        f"Order {order_id} ({side} {order.quantity} {symbol} @ ₹{exec_price:.2f}) — {status}.",
+        "success" if status == "EXECUTED" else "info",
+    )
     conn.commit()
     conn.close()
     return {"order_id": order_id, "status": status, "price": exec_price, "brokerage": brokerage}
