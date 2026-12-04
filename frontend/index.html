@@ -177,8 +177,44 @@
   </div>
 
   <script>
-    // Backend (FastAPI on Vercel). If your backend domain changes, update only this line.
-    const API = "https://stock-share-trading-management-system-syst-teal.vercel.app/api";
+    // ---------------------------------------------------------------
+    // BACKEND ADDRESS
+    // The page tries each address below and uses the first backend that
+    // answers. Once you know your real backend domain, put it FIRST in
+    // this list (no trailing slash, no /api).
+    // ---------------------------------------------------------------
+    const BACKEND_CANDIDATES = [
+      "https://stock-share-trading-management-system.vercel.app",
+      "https://stock-share-trading-management-syst.vercel.app",
+      "https://stock-share-trading-management-system-syst-teal.vercel.app"
+    ];
+
+    let apiPromise = null;
+
+    async function probe(base) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 15000);
+      try {
+        const r = await fetch(base + "/", { signal: ctrl.signal });
+        const j = await r.json();
+        if (r.ok && j && j.status === "ok") return base;
+        throw new Error("Not the STMS backend");
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function resolveApi() {
+      if (!apiPromise) {
+        apiPromise = Promise.any(BACKEND_CANDIDATES.map(probe))
+          .then(base => {
+            console.log("STMS backend in use:", base);
+            return base + "/api";
+          })
+          .catch(err => { apiPromise = null; throw err; });
+      }
+      return apiPromise;
+    }
 
     function fmt(n) {
       return "₹" + Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -202,13 +238,14 @@
       else { b.style.display = "none"; }
     }
 
-    // Wrapper around fetch: handles network errors and non-JSON responses.
+    // Wrapper around fetch: finds the backend, handles errors and non-JSON responses.
     async function api(path, options) {
       let res;
       try {
-        res = await fetch(`${API}${path}`, options);
+        const base = await resolveApi();
+        res = await fetch(`${base}${path}`, options);
       } catch (err) {
-        showConn("Cannot reach the backend server. Check your internet or try again in a moment.");
+        showConn("Cannot reach the backend server. Make sure the backend is deployed and its address is in BACKEND_CANDIDATES, then reload.");
         throw err;
       }
       let data = null;
