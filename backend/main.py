@@ -1,10 +1,11 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from typing import Optional, List
+from typing import Optional
 import sqlite3
 import datetime
 import random
+import os
 
 app = FastAPI(title="STMS - Stock/Share Trading Management System API", version="1.1")
 
@@ -16,12 +17,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-DB_PATH = "stms.db"
+# Vercel serverless filesystem me /tmp writable hota hai; local me stms.db use hoga
+DB_PATH = "/tmp/stms.db" if os.environ.get("VERCEL") else "stms.db"
+
 
 def get_db():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
+
 
 def init_db():
     conn = get_db()
@@ -105,7 +109,9 @@ def init_db():
     conn.commit()
     conn.close()
 
+
 init_db()
+
 
 class OrderCreate(BaseModel):
     symbol: str
@@ -114,18 +120,27 @@ class OrderCreate(BaseModel):
     quantity: int
     limit_price: Optional[float] = None
 
+
 class OrderModify(BaseModel):
     quantity: int
     limit_price: float
+
 
 class FundRequest(BaseModel):
     txn_type: str      # DEPOSIT or WITHDRAW
     amount: float
     reference: str
 
+
 def add_notification(cur, msg: str, level: str = "success"):
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     cur.execute("INSERT INTO notifications (message, level, timestamp) VALUES (?, ?, ?)", (msg, level, now))
+
+
+@app.get("/")
+def root():
+    return {"status": "ok", "service": "STMS FastAPI Backend"}
+
 
 # FR-1: Greetings
 @app.get("/api/greeting")
@@ -140,6 +155,7 @@ def get_greeting():
         "market_status": "OPEN (NSE / BSE)",
         "account": acc,
     }
+
 
 # FR-4: Market Data & Watchlist
 @app.get("/api/market")
@@ -161,6 +177,7 @@ def get_market(q: Optional[str] = None, tick: bool = False):
     conn.close()
     return {"stocks": stocks}
 
+
 @app.post("/api/watchlist/{symbol}")
 def toggle_watchlist(symbol: str):
     conn = get_db()
@@ -176,6 +193,7 @@ def toggle_watchlist(symbol: str):
     conn.close()
     return {"symbol": symbol.upper(), "in_watchlist": bool(new_val)}
 
+
 # FR-3: Buy / Sell Order Placement, Modification & Cancellation
 @app.get("/api/orders")
 def list_orders():
@@ -183,6 +201,7 @@ def list_orders():
     orders = [dict(r) for r in conn.execute("SELECT * FROM orders ORDER BY timestamp DESC").fetchall()]
     conn.close()
     return {"orders": orders}
+
 
 @app.post("/api/orders")
 def place_order(order: OrderCreate):
@@ -225,7 +244,6 @@ def place_order(order: OrderCreate):
             conn.close()
             raise HTTPException(status_code=400, detail=f"Insufficient holdings for {symbol} to sell.")
 
-    # Execute immediately if MARKET or LIMIT meets current price; otherwise PENDING
     should_execute = (otype == "MARKET") or (side == "BUY" and exec_price >= stock["price"]) or (side == "SELL" and exec_price <= stock["price"])
     status = "EXECUTED" if should_execute else "PENDING"
     order_id = f"ORD-{random.randint(100000, 999999)}"
@@ -261,6 +279,7 @@ def place_order(order: OrderCreate):
     conn.close()
     return {"order_id": order_id, "status": status, "price": exec_price, "brokerage": brokerage}
 
+
 @app.put("/api/orders/{order_id}")
 def modify_order(order_id: str, mod: OrderModify):
     conn = get_db()
@@ -281,6 +300,7 @@ def modify_order(order_id: str, mod: OrderModify):
     conn.close()
     return {"order_id": order_id, "status": "MODIFIED"}
 
+
 @app.delete("/api/orders/{order_id}")
 def cancel_order(order_id: str):
     conn = get_db()
@@ -297,6 +317,7 @@ def cancel_order(order_id: str):
     conn.commit()
     conn.close()
     return {"order_id": order_id, "status": "CANCELLED"}
+
 
 # FR-5: Portfolio Management
 @app.get("/api/portfolio")
@@ -343,6 +364,7 @@ def get_portfolio():
         },
     }
 
+
 # FR-6: Fund Management
 @app.get("/api/funds")
 def get_funds():
@@ -351,6 +373,7 @@ def get_funds():
     txns = [dict(r) for r in conn.execute("SELECT * FROM fund_transactions ORDER BY timestamp DESC").fetchall()]
     conn.close()
     return {"balance": acc["balance"], "transactions": txns}
+
 
 @app.post("/api/funds")
 def process_fund(req: FundRequest):
@@ -381,6 +404,7 @@ def process_fund(req: FundRequest):
     conn.commit()
     conn.close()
     return {"txn_id": txn_id, "status": "CONFIRMED", "balance": new_bal}
+
 
 # FR-8: Notifications
 @app.get("/api/notifications")
