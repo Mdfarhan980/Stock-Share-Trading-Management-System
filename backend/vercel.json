@@ -1,8 +1,8 @@
 {
   "rewrites": [
     {
-      "source": "/(.*)",
-      "destination": "main.py"
+      "source": "/api/(.*)",
+      "destination": "/main.py"
     }
   ]
 }
