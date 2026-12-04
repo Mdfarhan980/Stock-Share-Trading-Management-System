@@ -10,8 +10,10 @@ import os
 app = FastAPI(title="STMS - Stock/Share Trading Management System API", version="1.1")
 
 ALLOWED_ORIGINS = [
+    "https://stock-share-trading-management-system-frontend-juntqtdxb.vercel.app",
     "https://stock-share-trading-management-system-frontend-5zjvr4jab.vercel.app",
     "https://stock-share-trading-management-system-fr-git-7e9906-farhan-c18f.vercel.app",
+    "https://stock-share-trading-management-system-syst-teal.vercel.app",
     "http://localhost:3000",
     "http://127.0.0.1:5500",
 ]
@@ -150,9 +152,7 @@ def root():
     return {"status": "ok", "service": "STMS FastAPI Backend"}
 
 
-# FR-1: Greetings
-@app.get("/api/greeting")
-def get_greeting():
+def _build_greeting():
     conn = get_db()
     acc = dict(conn.execute("SELECT * FROM account WHERE id = 1").fetchone())
     conn.close()
@@ -163,6 +163,17 @@ def get_greeting():
         "market_status": "OPEN (NSE / BSE)",
         "account": acc,
     }
+
+
+# FR-1: Greetings
+@app.get("/api/greeting")
+def get_greeting():
+    return _build_greeting()
+
+
+@app.get("/greeting")
+def get_greeting_alias():
+    return _build_greeting()
 
 
 # FR-4: Market Data & Watchlist
