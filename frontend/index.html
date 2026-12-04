@@ -222,11 +222,15 @@
       document.getElementById("ordLimit").disabled = !isLimit;
     }
 
+    // Greeting uses the visitor's own device clock and shows no personal details.
     async function loadGreeting() {
       const { res, data } = await api("/greeting");
       if (!res.ok || !data) { document.getElementById("greetingText").textContent = "Session unavailable."; return; }
+      const h = new Date().getHours();
+      const salutation = h < 12 ? "Good Morning" : (h < 17 ? "Good Afternoon" : "Good Evening");
+      const kyc = (data.account && data.account.kyc_status) ? data.account.kyc_status : "VERIFIED";
       document.getElementById("greetingText").textContent =
-        `${data.greeting} | Demat: ${data.account.demat_id} | KYC: ${data.account.kyc_status}`;
+        `${salutation}! Welcome to Stock/Share Trading Management System (STMS). | Demo Account | KYC: ${kyc}`;
     }
 
     let searchTimer;
