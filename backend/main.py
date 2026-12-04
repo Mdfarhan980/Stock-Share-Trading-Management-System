@@ -6,8 +6,14 @@ import sqlite3
 import datetime
 import random
 import os
+import time
 
-app = FastAPI(title="STMS - Stock/Share Trading Management System API", version="1.2")
+# Use Indian Standard Time for timestamps (Vercel servers run in UTC)
+os.environ["TZ"] = "IST-5:30"
+if hasattr(time, "tzset"):
+    time.tzset()
+
+app = FastAPI(title="STMS - Stock/Share Trading Management System API", version="1.3")
 
 # Allow the frontend (any *.vercel.app domain) and local testing
 app.add_middleware(
@@ -82,7 +88,7 @@ def init_db():
     cur.execute("SELECT COUNT(*) FROM account")
     if cur.fetchone()[0] == 0:
         cur.execute(
-            "INSERT INTO account VALUES (1, 'USR-2026-001', 'Md Farhan', 'VERIFIED', 'IN300214-88492011', 250000.00)"
+            "INSERT INTO account VALUES (1, 'USR-2026-001', 'Demo User', 'VERIFIED', 'IN300214-88492011', 250000.00)"
         )
         initial_stocks = [
             ("RELIANCE", "Reliance Industries Ltd.", "NSE", 2945.50, 2910.00, 1),
@@ -156,9 +162,10 @@ def _build_greeting():
     hour = datetime.datetime.now().hour
     salutation = "Good Morning" if hour < 12 else ("Good Afternoon" if hour < 17 else "Good Evening")
     return {
-        "greeting": f"{salutation}, {acc['name']}! Welcome to Stock/Share Trading Management System (STMS).",
+        "greeting": f"{salutation}! Welcome to Stock/Share Trading Management System (STMS).",
         "market_status": "OPEN (NSE / BSE)",
-        "account": acc,
+        # Only non-personal info is exposed
+        "account": {"kyc_status": acc["kyc_status"]},
     }
 
 
